@@ -42,6 +42,12 @@ class Hello(unittest.TestCase):
                 line = child.stdout.readline()
                 self.assertRegex(line, rb"^http://127[.]0[.]0[.]1:[0-9]+\n\Z")
                 port = int(line.rsplit(b":", 1)[1])
+                # The pinned host closes malformed requests before dispatch.
+                # A subsequent good request must still get the single slot.
+                for bad in (b"Missing-Colon", b"Bad Name: x", b"HOST: 127.0.0.1"):
+                    with self.subTest(header=bad), socket.create_connection((IP, port), timeout=5) as client:
+                        client.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n" + bad + b"\r\n\r\n")
+                        self.assertEqual(client.recv(1), b"")
                 for path, status, body in [("/", 200, b"Hello from Ternlo-Web!"),
                                            ("/other", 400, b"")]:
                     with closing(HTTPConnection(IP, port, timeout=5)) as conn:
