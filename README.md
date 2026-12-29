@@ -3,8 +3,9 @@
 A proposed first-party, HTML-first framework developed independently of
 [Ternlo](https://github.com/gonz0w/Ternlo). Build pages with ordinary links
 and forms, enforce permissions on the server and add JavaScript only where
-it improves a working interaction. The first external consumer is
-[Aethersys Journal](https://github.com/gonz0w/Aethersys-Journal).
+it improves a working interaction. Shared libraries live in
+[Ternlo Packages](https://github.com/gonz0w/Ternlo-Packages). Web owns browser
+integration. The journal is deferred. Use standalone examples for verification.
 
 **Design stage.** This repository contains the architecture, security requirements
 and execution plan. There is no installable package or running service yet.
