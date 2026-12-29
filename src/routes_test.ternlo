@@ -1,0 +1,32 @@
+module web.routes_test
+
+import web.routes
+import std.assert
+import std.map
+
+@test
+fn external_caller() {
+    let article = routes.Route(
+        name: "article",
+        method: routes.Get,
+        parts: [routes.Slug("slug")],
+        policy: Some(routes.Public),
+    )
+    match routes.compile([article]) {
+        None => assert.fail("valid route rejected"),
+        Some(router) => match routes.resolve(router, "GET", bytes[47, 97]) {
+            routes.Dispatch(name, values) => {
+                assert.equal(routes.url(router, name, values), Some("/a"))
+                match map.get(values, "slug") {
+                    Some(routes.Word(s)) => assert.equal(routes.string(s), "a"),
+                    Some(routes.Id(_)) => assert.fail("wrong type"),
+                    None => assert.fail("missing capture"),
+                }
+            },
+            routes.NotFound => assert.fail("missing route"),
+            routes.MethodNotAllowed => assert.fail("wrong method"),
+            routes.BadRequest => assert.fail("bad request"),
+            routes.Denied => assert.fail("public route denied"),
+        },
+    }
+}

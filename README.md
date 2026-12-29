@@ -10,7 +10,8 @@ integration. The journal is deferred. Use standalone examples for verification.
 **Local development only.** [Run the plain-text starter](CONTRIBUTING.md#loopback-starter)
 with the pinned Ternlo launcher. It serves a greeting on IPv4 loopback without
 a database, credentials or browser assets. There is no installable framework
-or deployed service.
+or deployed service. The [typed router](docs/ROUTES.md) can be tested
+independently of the starter.
 
 ## Start here
 
