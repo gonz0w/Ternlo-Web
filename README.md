@@ -14,7 +14,7 @@ and execution plan. There is no installable package or running service yet.
 
 Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md) and
 [capability requests](docs/CAPABILITIES.md). The first design exercise is
-[the browser contract](https://github.com/gonz0w/Ternlo-Web/issues/2).
+[the browser contract](docs/BROWSER.md).
 Follow [project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).
 
 ## Delivery outcomes
