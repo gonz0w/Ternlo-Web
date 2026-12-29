@@ -1,0 +1,23 @@
+module web.app
+
+pub type Request {
+    method: String,
+    path: String,
+    query: String,
+    headers: List<(String, String)>,
+    body: String,
+}
+
+pub type Response {
+    status: Int,
+    media: String,
+    body: String,
+}
+
+pub pure fn handle(req: Request, deadline: Deadline) -> Result<Response, ServiceError> {
+    if req.method == "GET" && req.path == "/" && req.query == "" && req.body == "" {
+        Ok(Response(status: 200, media: "text/plain; charset=utf-8", body: "Hello from Ternlo-Web!"))
+    } else {
+        Err(ServiceError.InvalidRequest)
+    }
+}
