@@ -124,6 +124,48 @@ slot. Occupied-port and killed-worker diagnostics are expected. Confirm
 the test result and exit code. These commands use ephemeral loopback ports
 and the same disposable host build directory.
 
+## Feedback integration
+
+Keep the starter pin. Use a second clean, disposable
+[Ternlo checkout](https://github.com/gonz0w/Ternlo/tree/6836481d6e7915e022bfc955428b0cb6679d2834)
+with the same toolchain, offline Hex inputs and maintenance process
+[listed above](#prepare-the-host-offline). Check free space and
+[storage limits](PROJECT.md#method-and-storage) first. Run from the Web root.
+
+```sh
+export TERNLO_FEEDBACK_ROOT=/absolute/path/to/fresh/phase3c/Ternlo
+(
+  set -e
+  cd "$TERNLO_FEEDBACK_ROOT/compiler"
+  test "$(git rev-parse HEAD)" = 6836481d6e7915e022bfc955428b0cb6679d2834
+  test -z "$(git status --porcelain)"
+  MIX_ENV=dev mix compile --warnings-as-errors
+  MIX_ENV=test mix compile --warnings-as-errors
+  sh ops/hosts/h2.sh
+)
+"$TERNLO_FEEDBACK_ROOT/compiler/bin/ternlo" test src
+mix format --check-formatted tools/feedback_test.exs
+python3 -B tools/check_feedback.py
+```
+
+Stop on failure. The [runner](tools/check_feedback.py) stages the
+[fixture](examples/feedback/app.ternlo), manifest, lock, approval and the
+current `src/http.ternlo` and `src/routes.ternlo` under `.work/feedback`.
+It checks format, package integrity and types before running eight isolated
+[wire scenarios](tools/feedback_test.exs) on ephemeral IPv4 loopback ports.
+Expect eight passed scenarios. Each VM exits with its synthetic board.
+The runner checks process output for fixture markers. No browser assets,
+database, real credentials or persistent writes are involved.
+
+Reuse identical staged inputs only. For intentional source changes, use
+a fresh Web checkout and stage the manifest at `.work/feedback/ternlo.json`
+and all three modules under `.work/feedback/src/`. Follow the starter lock
+review steps with this directory and the Phase 3C compiler. Expect only
+`web.app`, `web.http` and `web.routes`, no dependencies or capabilities.
+Copy the reviewed lock and receipt to `examples/feedback/` and rerun.
+Keep staged files within the checkout allowance pending authorized cleanup.
+Revert the integration commit to restore the separate checks.
+
 ## Documentation and delivery checks
 
 From the repository root with Git, Python 3.10+ and shasum available, run

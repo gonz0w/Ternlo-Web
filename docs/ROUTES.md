@@ -41,11 +41,14 @@ paths local and unambiguous. No case folding or trailing slash normalization.
 | `BadRequest` | Malformed or out-of-bounds path (400) |
 | `NotFound` | No typed path matches (404). An invalid ID can still match a separately declared literal. |
 | `MethodNotAllowed` | A typed path matches only other methods (405) |
-| `Denied` | Protected route with no identity provider. No handler or captures returned. |
-| `Dispatch(name, values)` | Public route selected. The caller still owns application and write checks. |
+| `Denied` | Protected route without a matching grant. No handler or captures returned. |
+| `Dispatch(name, values)` | Public or authorized route selected. The caller still owns application and write checks. |
 
-No identity provider is wired. Protected routes always deny. There is no
-caller-supplied authentication flag. A public match does not waive origin,
+`resolve` denies all protected routes. With `resolve_with`, the server
+supplies a pure policy function evaluated on the matched protected route
+name after path and method checks. Keep the decision server-side. The
+[feedback example](../examples/feedback/app.ternlo) recognizes one synthetic
+form and member. It provides no identity service. A public match does not waive origin,
 CSRF or object permissions in the [browser contract](BROWSER.md).
 
 Use `routes.url(router, name, values)` to generate a canonical local path.
@@ -57,11 +60,8 @@ needs context-specific escaping before inclusion in HTML.
 
 ## Host boundary
 
-These decisions are tested in memory. The [starter](../examples/hello/src/app.ternlo)
-remains a separate GET-only workspace. The [pinned launcher](https://github.com/gonz0w/Ternlo/blob/876c72418f3b0582e2b1c146bb2d6268c131a7cc/compiler/ops/hosts/loopback.exs#L147-L185)
-passes a String path and limits response statuses. Its
-[standard text operations](https://github.com/gonz0w/Ternlo/blob/876c72418f3b0582e2b1c146bb2d6268c131a7cc/compiler/lib/ternlo/stdlib.ex)
-cannot split that string into segments or expose its bytes. HTTP integration
-needs a checked path boundary, method handling and status propagation under
-[Ternlo #2](https://github.com/gonz0w/Ternlo/issues/2). No alternate listener
-or native adapter is included.
+The [starter](../examples/hello/src/app.ternlo) keeps its GET-only launcher.
+The [feedback integration](../CONTRIBUTING.md#feedback-integration) exercises
+raw paths and methods through the separately pinned browser host. Its pure
+entry point rebuilds a fixed two-route table per request. A failed compilation
+returns an error before dispatch. The fixture has no startup hook.
