@@ -7,8 +7,10 @@ it improves a working interaction. Shared libraries live in
 [Ternlo Packages](https://github.com/gonz0w/Ternlo-Packages). Web owns browser
 integration. The journal is deferred. Use standalone examples for verification.
 
-**Design stage.** This repository contains the architecture, security requirements
-and execution plan. There is no installable package or running service yet.
+**Local development only.** [Run the plain-text starter](CONTRIBUTING.md#loopback-starter)
+with the pinned Ternlo launcher. It serves a greeting on IPv4 loopback without
+a database, credentials or browser assets. There is no installable framework
+or deployed service.
 
 ## Start here
 
@@ -31,3 +33,6 @@ documents the method and its separate license.
 ## License
 
 Original work is licensed under the [BSD 3-Clause License](LICENSE).
+The [hello handler](examples/hello/src/app.ternlo) adapts Ternlo's
+[development example](https://github.com/gonz0w/Ternlo/blob/876c72418f3b0582e2b1c146bb2d6268c131a7cc/examples/http-dev/src/app.ternlo)
+under its [BSD 3-Clause License](examples/LICENSE-Ternlo).

@@ -1,0 +1,1 @@
+{"compiler":"0.1.0-dev","format":1,"otp":"29","packages":{"ternlo_web_hello":{"capabilities":[],"dependencies":{},"modules":["web.app"],"origin":"root","publisher":null,"sha256":"21c7207b01266885bf51a051edfef40d0ce79ea44231538c37ae949029b88ba6","stdlib":[],"version":"0.1.0"}},"root":"ternlo_web_hello","stdlib":{"collections":[],"testing":[],"values":[],"web":[]},"web_inputs":{}}
