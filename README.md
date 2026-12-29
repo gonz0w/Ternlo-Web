@@ -25,4 +25,8 @@ Follow [project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).
 
 [GitHub Issues](https://github.com/gonz0w/Ternlo-Web/issues) holds current status,
 dependencies, acceptance and handoffs. The [Agent Temper source record](.agent-temper/SOURCE.md)
-documents the method and its separate license. Licensing for original work is pending.
+documents the method and its separate license.
+
+## License
+
+Original work is licensed under the [BSD 3-Clause License](LICENSE).

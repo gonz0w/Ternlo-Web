@@ -26,8 +26,8 @@ and update affected policy through review before depending on it. Until settled,
 defer only the affected work. Routine design and testing within assigned scope
 belong to the named lead. No ongoing permission to spend, deploy, publish,
 access secrets, change other checkouts, delete work or bypass checks. The initial
-public setup is a one-time exception to the future PR route. No license for
-original material has been selected. Preserve the bundled third-party license.
+public setup is a one-time exception to the future PR route. The [BSD 3-Clause License](LICENSE)
+covers original material. Preserve the bundled third-party license.
 
 ## Work and delivery
 
