@@ -5,7 +5,7 @@ Recheck against the accepted upstream revision before implementation.
 
 | Consumer need | Observed constraint | Owning analysis | Upstream review |
 | --- | --- | --- | --- |
-| Public slug and HTML form response | The REST adapter binds numeric scopes and service identities and returns JSON. | [HTTP](https://github.com/gonz0w/Ternlo-Web/issues/3) | [Ternlo 2](https://github.com/gonz0w/Ternlo/issues/2) |
+| Public slug and HTML form response | The REST adapter binds numeric scopes and service identities and returns JSON. | [HTTP comparison](HTTP.md) | [Ternlo 2](https://github.com/gonz0w/Ternlo/issues/2) |
 | Session issue and expiry | No general entropy and clock handles identified in the standard package inventory. | [Primitives](https://github.com/gonz0w/Ternlo-Packages/issues/3) | [Ternlo 3](https://github.com/gonz0w/Ternlo/issues/3) |
 | Visible articles and authorized writes | Checked SQL expects a pair of scopes and restricted types, comparisons and ordering. | [Queries](https://github.com/gonz0w/Ternlo-Packages/issues/4) | [Ternlo 4](https://github.com/gonz0w/Ternlo/issues/4) |
 
