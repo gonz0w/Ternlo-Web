@@ -116,7 +116,7 @@ pure fn count_chunk(chunk: Bytes, left: Int) -> Int {
     }
 }
 
-type Admission {
+pub type Admission {
     Admit,
     Refuse(Int),
 }
@@ -138,7 +138,7 @@ pure fn check_chunks(chunks: List<Bytes>, left: Int, declared: Option<Int>) -> A
     }
 }
 
-pure fn admission(request: Request) -> Admission {
+pub pure fn admission(request: Request) -> Admission {
     if request.active != 1 {
         Refuse(503)
     } else if request.remaining_ms <= 0 {

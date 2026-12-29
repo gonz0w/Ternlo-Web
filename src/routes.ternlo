@@ -246,24 +246,35 @@ pure fn method_name(method: Method) -> String {
     }
 }
 
-pure fn find(routes: List<Route>, method: String, path: List<Segment>, fallback: Decision) -> Decision {
+pure fn find(routes: List<Route>, method: String, path: List<Segment>, fallback: Decision, authorize: pure fn(String) -> Bool) -> Decision {
     match routes {
         [] => fallback,
         [r, ..tail] => match bind(r.parts, path, map {}) {
-            None => find(tail, method, path, fallback),
+            None => find(tail, method, path, fallback, authorize),
             Some(values) => if method_name(r.method) != method {
-                find(tail, method, path, MethodNotAllowed)
+                find(tail, method, path, MethodNotAllowed, authorize)
             } else {
-                if r.policy == Some(Public) { Dispatch(r.name, values) } else { Denied }
+                match r.policy {
+                    Some(Public) => Dispatch(r.name, values),
+                    Some(Protected) => if authorize(r.name) { Dispatch(r.name, values) } else { Denied },
+                    None => Denied,
+                }
             },
         },
     }
 }
 
 pub pure fn resolve(router: Router, method: String, path: Bytes) -> Decision {
+    resolve_with(router, method, path, name => false)
+}
+
+// The server supplies a policy for matched protected routes. Without it resolve denies.
+pub pure fn resolve_with(
+    router: Router, method: String, path: Bytes, authorize: pure fn(String) -> Bool
+) -> Decision {
     match decode(path) {
         None => BadRequest,
-        Some(parts) => find(router.routes, method, parts, NotFound),
+        Some(parts) => find(router.routes, method, parts, NotFound, authorize),
     }
 }
 
@@ -342,6 +353,8 @@ fn decisions() {
         None => assert.fail("valid registration rejected"),
         Some(router) => {
             assert.equal(inventory(router), rows)
+            assert.equal(resolve_with(router, "POST", bytes[47], name => name == "other"), Denied)
+            assert.equal(resolve_with(router, "POST", bytes[47], name => name == "write"), Dispatch("write", map {}))
             let cases = [
                 ("GET", bytes[47], Dispatch("home", map {})),
                 ("POST", bytes[47], Denied),

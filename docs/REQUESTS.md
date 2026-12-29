@@ -57,19 +57,28 @@ reference and status or disconnect marker. Emit that line without dumping
 the request, application error or response. Plain text is the current error
 format pending checked HTML rendering.
 
-## What remains with the host
+## Loopback integration
 
-The [pinned adapter](https://github.com/gonz0w/Ternlo/blob/876c72418f3b0582e2b1c146bb2d6268c131a7cc/compiler/ops/hosts/loopback.exs#L149-L185)
-accepts bodyless GET, supplies selected headers and fixes response fields.
-It cannot deliver the full request snapshot or send these Web responses.
-Its worker tests cover expiry and disconnect before the pure call.
-[Local checks](../CONTRIBUTING.md#request-and-response-checks) exercise both
-layers separately.
+The GET starter retains its original host. The separate
+[feedback check](../CONTRIBUTING.md#feedback-integration) uses the
+[Phase 3C host](https://github.com/gonz0w/Ternlo/tree/6836481d6e7915e022bfc955428b0cb6679d2834/compiler/ops/hosts)
+with the checked `browser-feedback-web-v1` profile. Ternlo reads and bounds
+the wire input. It passes one complete body and measured metadata to
+[web.app](../examples/feedback/app.ternlo). Web reuses `http.admission` from
+`serve` before resolving a route. The host profile has its own typed reply
+and operation decision, so the pure `serve` callback and log line remain
+separate unit checks.
 
-Before connecting the two layers, verify streamed body limits, host-issued
-references, wire headers and statuses, and cancellation during a scoped
-operation under [Ternlo #2](https://github.com/gonz0w/Ternlo/issues/2).
-The host must release the slot and cancel outstanding work on timeout
-or disconnect. Reconcile possible commits by server-side submission
-identity under the [browser contract](BROWSER.md). Never retry a write
-automatically. No live write or production cancellation is exercised here.
+A public GET returns plain text. The protected POST accepts only the fixed
+synthetic feedback form. Web checks the named GET destination before
+requesting a save. Ternlo checks the original request again and emits a 303
+to `/greeting` only on a confirmed receipt. The operation key belongs to the
+synthetic board. A request reference cannot recover a receipt.
+
+Transport rejections precede Web dispatch. Application refusals run Web
+once and never enter the write operation. Errors have generic bodies and a
+host request ID in the headers. Expiry or disconnect during held work ends
+silently. The test reads the scoped record after cleanup, checks attempt
+counts and exercises slot reuse. Never retry a write automatically. These
+observations cover one disposable board and process output. Durable recovery,
+production logging and real identity remain unverified.

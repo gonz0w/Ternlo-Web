@@ -12,6 +12,8 @@ with the pinned Ternlo launcher. It serves a greeting on IPv4 loopback without
 a database, credentials or browser assets. There is no installable framework
 or deployed service. The [typed router](docs/ROUTES.md) and
 [request and response checks](docs/REQUESTS.md) run independently of the starter.
+[Run the feedback integration](CONTRIBUTING.md#feedback-integration) to exercise
+both modules over HTTP with a synthetic, in-memory board.
 
 ## Start here
 

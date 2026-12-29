@@ -1,0 +1,156 @@
+module web.app
+
+// Checked host ABI from Ternlo 6836481. See examples/LICENSE-Ternlo.
+import web.http
+import web.routes
+import std.list
+
+pub type Method {
+    Get,
+    Post,
+}
+
+@derive(Equal)
+pub type InputField {
+    Accept(String),
+    ContentType(String),
+    Origin(String),
+    Cookie(String),
+}
+
+pub type BrowserRequest {
+    method: Method,
+    path: Bytes,
+    query: Option<Bytes>,
+    selected: List<InputField>,
+    body: Bytes,
+    declared: Option<Int>,
+    target_bytes: Int,
+    header_bytes: Int,
+    active: Int,
+    serial: Int,
+    remaining_ms: Int,
+}
+
+pub type OutputField {
+    PrivateNoStore,
+    RestrictiveCsp,
+    NoSniff,
+    Location(String),
+    AllowGet,
+    AllowPost,
+    AllowBoth,
+}
+
+pub type Entity {
+    Empty,
+    Plain(String),
+    Html(String),
+}
+
+pub type BrowserReply {
+    NoReply,
+    Send(Int, List<OutputField>, Entity),
+}
+
+pub type Decision {
+    Respond(BrowserReply),
+    SubmitFeedback(String),
+}
+
+pure fn router() -> Option<routes.Router> {
+    // greeting and feedback
+    match routes.segment(bytes[103, 114, 101, 101, 116, 105, 110, 103]) {
+        None => None,
+        Some(greeting) => match routes.segment(bytes[102, 101, 101, 100, 98, 97, 99, 107]) {
+            None => None,
+            Some(segment_feedback) => routes.compile([
+                routes.Route(name: "greeting", method: routes.Get, parts: [routes.Fixed(greeting)], policy: Some(routes.Public)),
+                routes.Route(name: "feedback", method: routes.Post, parts: [routes.Fixed(segment_feedback)], policy: Some(routes.Protected)),
+            ]),
+        },
+    }
+}
+
+// Exactly the synthetic member and form in the pinned host. No real sessions.
+pure fn authorized(req: BrowserRequest, name: String) -> Bool {
+    let headers = req.selected
+    let member = list.any(headers, h => h == Cookie("session=member-a"))
+    let origin = list.any(headers, h => h == Origin("https://example.test"))
+    let media = list.any(headers, h => h == ContentType("application/x-www-form-urlencoded"))
+    // csrf=proof-a&
+    let proof = match req.body {
+        <<99: u8, 115: u8, 114: u8, 102: u8, 61: u8, 112: u8, 114: u8, 111: u8, 111: u8, 102: u8, 45: u8, 97: u8, 38: u8, ..rest>> => true,
+        _ => false,
+    }
+    name == "feedback" && req.query == None && list.length(headers) == 3 && member && origin && media && proof
+}
+
+pure fn error_reply(req: BrowserRequest, code: Int) -> Decision {
+    let defaults = [PrivateNoStore, RestrictiveCsp, NoSniff]
+    let allow = match req.method {
+        Get => AllowPost,
+        Post => AllowGet,
+    }
+    let fields = if code == 405 { [allow, ..defaults] } else { defaults }
+    Respond(Send(code, fields, Plain("Request could not be completed. Reference: req-{req.serial}")))
+}
+
+pure fn feedback(req: BrowserRequest, table: routes.Router) -> Decision {
+    // Only the two encodings of Good morning in the board fixture.
+    let plus = bytes[99, 115, 114, 102, 61, 112, 114, 111, 111, 102, 45, 97, 38, 109, 101, 115, 115, 97, 103, 101, 61, 71, 111, 111, 100, 43, 109, 111, 114, 110, 105, 110, 103]
+    let escaped = bytes[99, 115, 114, 102, 61, 112, 114, 111, 111, 102, 45, 97, 38, 109, 101, 115, 115, 97, 103, 101, 61, 71, 111, 111, 100, 37, 50, 48, 109, 111, 114, 110, 105, 110, 103]
+    let empty = bytes[99, 115, 114, 102, 61, 112, 114, 111, 111, 102, 45, 97, 38, 109, 101, 115, 115, 97, 103, 101, 61]
+    if req.body == empty {
+        error_reply(req, 422)
+    } else if req.body != plus && req.body != escaped {
+        error_reply(req, 400)
+    } else {
+        // Only the host can confirm the receipt and issue the redirect.
+        match http.destination(table, "greeting", map {}) {
+            None => error_reply(req, 500),
+            Some(local) => if http.field(http.SeeOther(local)) == ("Location", "/greeting") {
+                SubmitFeedback("Good morning")
+            } else { error_reply(req, 500) },
+        }
+    }
+}
+
+pure fn dispatch(req: BrowserRequest, table: routes.Router) -> Decision {
+    let verb = match req.method {
+        Get => "GET",
+        Post => "POST",
+    }
+    match routes.resolve_with(table, verb, req.path, name => authorized(req, name)) {
+        routes.BadRequest => error_reply(req, 400),
+        routes.NotFound => error_reply(req, 404),
+        routes.MethodNotAllowed => error_reply(req, 405),
+        routes.Denied => error_reply(req, 403),
+        routes.Dispatch(name, values) => if name == "greeting" {
+            Respond(Send(200, [PrivateNoStore, RestrictiveCsp, NoSniff], Plain("Hello, visitor")))
+        } else if name == "feedback" {
+            feedback(req, table)
+        } else { error_reply(req, 500) },
+    }
+}
+
+pub pure fn handle(req: BrowserRequest, deadline: Deadline) -> Result<Decision, ServiceError> {
+    match http.request_id(req.serial) {
+        None => Err(ServiceError.InvalidRequest),
+        Some(id) => {
+            let snapshot = http.Request(
+                id: id, target_bytes: req.target_bytes, header_bytes: req.header_bytes,
+                framing_valid: true, declared_length: req.declared,
+                chunks: if req.body == bytes[] { [] } else { [req.body] },
+                active: req.active, remaining_ms: req.remaining_ms,
+            )
+            match http.admission(snapshot) {
+                http.Refuse(code) => Ok(error_reply(req, code)),
+                http.Admit => match router() {
+                    None => Err(ServiceError.InvalidRequest),
+                    Some(table) => Ok(dispatch(req, table)),
+                },
+            }
+        },
+    }
+}
