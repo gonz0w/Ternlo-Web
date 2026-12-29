@@ -1,0 +1,128 @@
+# Checked HTML templates
+
+For [Web #7](https://github.com/gonz0w/Ternlo-Web/issues/7), use a Web-owned
+build step that translates a small template language into ordinary typed
+Ternlo view functions. This is a proposed design. All syntax, types,
+diagnostics and outputs below are fixtures.
+
+## Why generate views?
+
+A generator can check markup contexts against a closed grammar and map each
+field reference to a typed function argument or record access. The normal
+Ternlo build then checks those accesses and calls against application types.
+A compiler extension could report template errors directly and share the
+compiler's type information. It would also require upstream syntax, compiler
+changes and coordinated releases for HTML-specific rules. The generator
+keeps those rules in Web at the cost of a build step and source mapping.
+
+The [pinned sensor example](https://github.com/gonz0w/Ternlo/blob/24079bbf56c95be938c57486985f6b6325459725/examples/mature/src/app.ternlo#L12-L54)
+illustrates pure views, list iteration and option matching. It renders JSON.
+Verify generated HTML views with the public toolchain before claiming support.
+If a required type boundary cannot be enforced, isolate it in a minimal
+[capability review](CAPABILITIES.md) and stop that path. Do not fall back
+to unchecked strings.
+
+## What the build accepts
+
+Use reviewed template files as the only source of markup. Parse complete,
+balanced elements into a tree. Reject anything outside this initial subset.
+
+- Use literal lowercase `section`, `h1`, `p`, `ul`, `li`, `span` and `a` tags.
+  Require explicit end tags, list items directly inside lists and phrasing
+  content inside headings, paragraphs and spans. Disallow nested links,
+  including through partials. Reject comments, script, style and foreign content.
+- Allow a single double-quoted `title` per element and require one
+  double-quoted `href` on links only. A title holds literal text or one
+  `Text` field. An href holds one `LocalUrl` field. Attribute names are
+  fixed. Reject event handlers, enhancement attributes and mixed values.
+- In element text, `{{field}}` accepts only `Text`. Resolve simple names
+  in the current scope. Reject expressions, calls, raw output and dynamic
+  tag names. Treat literal text and title values as plain Unicode too.
+- `{{#some note as n}}` binds the value of an option until `{{/some}}`.
+  None emits nothing. `{{#each items as item}}` visits a bounded list once
+  in order until `{{/each}}`. An empty list emits nothing. Blocks enclose
+  complete child nodes. Check all branches even with no sample data.
+- `{{> itemRow item}}` calls a statically named partial with one typed
+  argument. Resolve names and reject cycles at build time. Check the
+  expanded tree at every insertion site, including across block boundaries.
+  A partial can produce a checked fragment only in a valid child context.
+
+Generate fixed calls for literal tags, text, titles, links and partials.
+Encode literal data as Ternlo string literals with a source-language encoder.
+Never splice template tokens into executable source. Keep a source span for
+each generated operation and fail the build on an unmapped type error.
+Only the renderer assembles `CheckedHtml`. Application strings cannot assert
+that type. Both page and region rendering use the same partial function.
+
+## Values at render time
+
+The application passes plain data after checking access. In text, encode
+`&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`. In double-quoted attributes,
+also encode `"` and `'` as `&quot;` and `&#39;`. Encode each input character
+once, preserve Unicode and reject NUL. Never interpret an existing entity
+in data as markup.
+
+Only the named-route builder may supply a `LocalUrl`. For this fixture,
+`itemShow` takes a positive integer and emits `/items/` followed by decimal
+digits. Optional query pairs use fixed names in declared order with UTF-8
+percent-encoded values. HTML attribute encoding runs last. Reject an unknown
+route during generation and invalid parameter values before producing any
+output. Route names are fixed in the view model binding, outside the
+template. There is no conversion from a free-form URL string. A link conveys
+no permission to the destination.
+
+## Walk the fixtures
+
+Each file below is one line with no trailing newline. The proposed input
+types are `Page(heading: Text, note: Option<Text>, items: List<Item>)`
+and `Item(label: Text, hint: Text, link: LocalUrl)`. The list holds at most
+20 items for this fixture. Reject larger inputs before rendering.
+
+**page.view** takes Page.
+
+```html
+<section><h1>{{heading}}</h1>{{#some note as n}}<p>{{n}}</p>{{/some}}<ul>{{#each items as item}}{{> itemRow item}}{{/each}}</ul></section>
+```
+
+**itemRow.view** takes Item.
+
+```html
+<li><a href="{{link}}" title="{{hint}}">{{label}}</a></li>
+```
+
+Set heading to `Tea & coffee`, note to Some(`Café <open>`) and supply one
+item with label `A < B & C > D`, hint `"Sam's" & more` and route `itemShow`
+with ID 7, query `q` set to `a b` and `page` set to `2`. The expected HTML follows.
+
+```html
+<section><h1>Tea &amp; coffee</h1><p>Café &lt;open&gt;</p><ul><li><a href="/items/7?q=a%20b&amp;page=2" title="&quot;Sam&#39;s&quot; &amp; more">A &lt; B &amp; C &gt; D</a></li></ul></section>
+```
+
+Rendering itemRow alone for a list region must give exactly the substring
+from `<li>` through `</li>`. With heading `Empty`, note None and no items,
+expect `<section><h1>Empty</h1><ul></ul></section>`.
+
+### Rejected fixtures
+
+Replace the named file with each independent one-line input. Count lines
+and Unicode columns from one. Point at the opening brace of a bad slot,
+the start of a forbidden name or the first unquoted value character.
+Reject at build time with no servable output.
+
+| File | Input | Line, column | Reason |
+| --- | --- | --- | --- |
+| page.view | `<p>{{missing}}</p>` | 1, 4 | Unknown field |
+| page.view | `<p>{{note}}</p>` | 1, 4 | Unwrap the option first |
+| page.view | `<p>{{run()}}</p>` | 1, 4 | Expression |
+| page.view | `<p>{{{heading}}}</p>` | 1, 4 | Raw markup |
+| page.view | `<p onclick="go()">Hi</p>` | 1, 4 | Forbidden attribute |
+| page.view | `<script>{{heading}}</script>` | 1, 2 | Forbidden element |
+| page.view | `<p title={{heading}}>Hi</p>` | 1, 10 | Unquoted attribute |
+| page.view | `<ul>{{#each heading as x}}{{/each}}</ul>` | 1, 5 | Expected a list |
+| page.view | `<ul>{{> itemRow heading}}</ul>` | 1, 5 | Expected Item |
+| itemRow.view | `<li><a href="{{label}}">Go</a></li>` | 1, 14 | Text cannot supply a URL |
+
+For the unchanged itemRow template, try ID 0. The route builder must reject
+it before rendering. Restore ID 7 and set the label to `javascript:example`.
+It must appear as visible text without changing the link. These examples supplement the
+[security requirements](../SECURITY.md) and [browser contract](BROWSER.md).

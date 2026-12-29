@@ -41,7 +41,7 @@ globals or a hidden compiler dependency for this framework.
    when a required provider is absent.
 3. Execute one operation. Distinguish validation errors, denials, missing resources,
    timeouts and unknown write outcomes. Never automatically retry an uncertain write.
-4. Render checked HTML. Resolve fields and named links during build where feasible.
+4. Render [checked HTML](TEMPLATES.md). Resolve fields and named links during build where feasible.
    Keep text, URL and trusted markup types distinct. Separate trusted literal
    templates from untrusted values. Reuse one partial for page and region output.
 5. Ordinary successful form submissions redirect with 303. Invalid fields retain
