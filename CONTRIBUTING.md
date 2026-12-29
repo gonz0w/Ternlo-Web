@@ -81,6 +81,23 @@ database needs cleanup. After review and cleanup authorization, discard only
 the disposable host build under `$TERNLO_ROOT/compiler/_build/`. Keep the
 shared Hex cache intact.
 
+## Routing checks
+
+Use the same pinned compiler and OTP versions as the starter. From the Web
+root, with the compiler built and `TERNLO_ROOT` exported, run
+
+```sh
+"$TERNLO_ROOT/compiler/bin/ternlo" format --check src
+"$TERNLO_ROOT/compiler/bin/ternlo" check src
+"$TERNLO_ROOT/compiler/bin/ternlo" test src
+```
+
+The [routing tests](src/routes.ternlo) exercise registration, decoding,
+method selection, denied access, path limits and named URL generation.
+A [second module](src/routes_test.ternlo) exercises the public interface.
+No listener or Hex host archives are needed for these pure tests. See the
+[route contract](docs/ROUTES.md) for the current HTTP integration limits.
+
 ## Documentation and delivery checks
 
 From the repository root with Git, Python 3.10+ and shasum available, run

@@ -1,0 +1,433 @@
+module web.routes
+
+import std.assert
+import std.list
+import std.map
+import std.text
+
+@derive(Equal)
+pub opaque type Segment {
+    value: String,
+    number: Int,
+}
+
+pub pure fn string(s: Segment) -> String {
+    s.value
+}
+
+@derive(Equal)
+pub type Part {
+    Fixed(Segment),
+    Slug(String),
+    Integer(String),
+}
+
+@derive(Equal)
+pub type Policy {
+    Public,
+    Protected,
+}
+
+@derive(Equal)
+pub type Method {
+    Get,
+    Post,
+}
+
+@derive(Equal)
+pub type Route {
+    name: String,
+    method: Method,
+    parts: List<Part>,
+    policy: Option<Policy>,
+}
+
+@derive(Equal)
+pub opaque type Router {
+    routes: List<Route>,
+}
+
+@derive(Equal)
+pub type Value {
+    Word(Segment),
+    Id(Int),
+}
+
+@derive(Equal)
+pub type Decision {
+    Dispatch(String, Map<String, Value>),
+    BadRequest,
+    NotFound,
+    MethodNotAllowed,
+    Denied,
+}
+
+// Decode only ASCII letters, digits, hyphen, underscore and tilde.
+// The pinned text library counts strings but cannot split or index them.
+pure fn character(b: Int) -> String {
+    match b {
+        48..=57 => "{b - 48}",
+        65..=90 => letter(b - 65, true),
+        97..=122 => letter(b - 97, false),
+        45 => "-",
+        95 => "_",
+        126 => "~",
+        _ => "",
+    }
+}
+
+pure fn letter(index: Int, upper: Bool) -> String {
+    let alphabet = if upper {
+        ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+            "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
+    } else {
+        ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+            "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
+    }
+    match list.first(list.drop(alphabet, index)) {
+        Some(c) => c,
+        None => "",
+    }
+}
+
+pure fn hex(b: Int) -> Int {
+    match b {
+        48..=57 => b - 48,
+        65..=70 => b - 55,
+        97..=102 => b - 87,
+        _ => -1,
+    }
+}
+
+// A negative accumulator means the segment cannot be a canonical positive ID.
+pure fn append_byte(
+    b: Int, rest: Bytes, left: Int, word: String, n: Int, done: List<Segment>
+) -> Option<List<Segment>> {
+    let c = character(b)
+    let next = if n < 0 || b < 48 || b > 57 || (word == "" && b == 48) {
+        -1
+    } else {
+        n * 10 + b - 48
+    }
+    if c == "" { None } else { scan(rest, left, "{word}{c}", next, done) }
+}
+
+pure fn scan(raw: Bytes, left: Int, word: String, n: Int, done: List<Segment>) -> Option<List<Segment>> {
+    if left < 0 {
+        None
+    } else {
+        let current = Segment(value: word, number: n)
+        match raw {
+            <<47: u8, ..tail>> => if word == "" {
+                None
+            } else {
+                scan(tail, left - 1, "", 0, [current, ..done])
+            },
+            <<37: u8, a: u8, b: u8, ..tail>> => if hex(a) < 0 || hex(b) < 0 {
+                None
+            } else {
+                append_byte(hex(a) * 16 + hex(b), tail, left - 3, word, n, done)
+            },
+            <<b: u8, ..tail>> => append_byte(b, tail, left - 1, word, n, done),
+            _ => if word == "" { None } else { Some(list.reverse([current, ..done])) },
+        }
+    }
+}
+
+pub pure fn segment(raw: Bytes) -> Option<Segment> {
+    match scan(raw, 255, "", 0, []) {
+        Some(parts) => if list.length(parts) == 1 { list.first(parts) } else { None },
+        None => None,
+    }
+}
+
+pure fn decode(path: Bytes) -> Option<List<Segment>> {
+    match path {
+        <<47: u8>> => Some([]),
+        <<47: u8, ..tail>> => scan(tail, 255, "", 0, []),
+        _ => None,
+    }
+}
+
+pure fn key(part: Part) -> String {
+    match part {
+        Fixed(_) => "",
+        Slug(name) => name,
+        Integer(name) => name,
+    }
+}
+
+pure fn valid(parts: List<Part>, names: Map<String, Bool>, left: Int) -> Bool {
+    match parts {
+        [] => left >= 0,
+        [head, ..tail] => match head {
+            Fixed(s) => valid(tail, names, left - 1 - text.byte_length(s.value)),
+            Slug(k) => add_key(k, tail, names, left),
+            Integer(k) => add_key(k, tail, names, left),
+        },
+    }
+}
+
+pure fn add_key(k: String, tail: List<Part>, names: Map<String, Bool>, left: Int) -> Bool {
+    k != "" && !map.contains(names, k) && valid(tail, map.put(names, k, true), left - 2)
+}
+
+pure fn accepts(part: Part, s: Segment) -> Bool {
+    match part {
+        Fixed(f) => f.value == s.value,
+        Integer(_) => s.number > 0,
+        Slug(_) => true,
+    }
+}
+
+pure fn intersects(a: Part, b: Part) -> Bool {
+    match a {
+        Fixed(s) => accepts(b, s),
+        Slug(_) => true,
+        Integer(_) => match b {
+            Fixed(t) => t.number > 0,
+            Integer(_) => true,
+            Slug(_) => true,
+        },
+    }
+}
+
+pure fn overlaps(a: List<Part>, b: List<Part>) -> Bool {
+    match (a, b) {
+        ([], []) => true,
+        ([x, ..xs], [y, ..ys]) => intersects(x, y) && overlaps(xs, ys),
+        _ => false,
+    }
+}
+
+pure fn conflict(a: Route, b: Route) -> Bool {
+    a.name == b.name || (a.method == b.method && overlaps(a.parts, b.parts))
+}
+
+pure fn unique(routes: List<Route>) -> Bool {
+    match routes {
+        [] => true,
+        [r, ..tail] => {
+            let ready = r.name != "" && r.policy != None && valid(r.parts, map {}, 256)
+            ready && !list.any(tail, other => conflict(r, other)) && unique(tail)
+        },
+    }
+}
+
+pub pure fn compile(routes: List<Route>) -> Option<Router> {
+    if unique(routes) { Some(Router(routes: routes)) } else { None }
+}
+
+pub pure fn inventory(router: Router) -> List<Route> {
+    router.routes
+}
+
+pure fn bind(
+    parts: List<Part>, path: List<Segment>, values: Map<String, Value>
+) -> Option<Map<String, Value>> {
+    match (parts, path) {
+        ([], []) => Some(values),
+        ([p, ..ps], [s, ..ss]) => if accepts(p, s) {
+            let updated = match p {
+                Fixed(_) => values,
+                Slug(k) => map.put(values, k, Word(s)),
+                Integer(k) => map.put(values, k, Id(s.number)),
+            }
+            bind(ps, ss, updated)
+        } else { None },
+        _ => None,
+    }
+}
+
+pure fn method_name(method: Method) -> String {
+    match method {
+        Get => "GET",
+        Post => "POST",
+    }
+}
+
+pure fn find(routes: List<Route>, method: String, path: List<Segment>, fallback: Decision) -> Decision {
+    match routes {
+        [] => fallback,
+        [r, ..tail] => match bind(r.parts, path, map {}) {
+            None => find(tail, method, path, fallback),
+            Some(values) => if method_name(r.method) != method {
+                find(tail, method, path, MethodNotAllowed)
+            } else {
+                if r.policy == Some(Public) { Dispatch(r.name, values) } else { Denied }
+            },
+        },
+    }
+}
+
+pub pure fn resolve(router: Router, method: String, path: Bytes) -> Decision {
+    match decode(path) {
+        None => BadRequest,
+        Some(parts) => find(router.routes, method, parts, NotFound),
+    }
+}
+
+pure fn render(part: Part, values: Map<String, Value>) -> Option<String> {
+    match part {
+        Fixed(s) => Some(s.value),
+        Slug(k) => match map.get(values, k) {
+            Some(Word(s)) => Some(s.value),
+            Some(Id(_)) => None,
+            None => None,
+        },
+        Integer(k) => match map.get(values, k) {
+            Some(Id(n)) => if n > 0 { Some("{n}") } else { None },
+            Some(Word(_)) => None,
+            None => None,
+        },
+    }
+}
+
+pure fn build(parts: List<Part>, values: Map<String, Value>, path: String) -> Option<String> {
+    match parts {
+        [] => if map.size(values) != 0 { None } else { Some(path) },
+        [p, ..tail] => match render(p, values) {
+            None => None,
+            Some(c) => if text.byte_length(path) + text.byte_length(c) + 1 > 256 {
+                None
+            } else {
+                let k = key(p)
+                let remaining = if k == "" { values } else { map.remove(values, k) }
+                build(tail, remaining, "{path}/{c}")
+            },
+        },
+    }
+}
+
+pub pure fn url(router: Router, name: String, values: Map<String, Value>) -> Option<String> {
+    match list.first(list.filter(router.routes, r => r.name == name)) {
+        Some(found) => build(found.parts, values, if list.length(found.parts) == 0 { "/" } else { "" }),
+        None => None,
+    }
+}
+
+pure fn route(name: String, parts: List<Part>) -> Route {
+    Route(name: name, method: Get, parts: parts, policy: Some(Public))
+}
+
+@test
+fn registrations() {
+    let a = route("show", [Integer("id")])
+    let unspecified = Route(name: "edit", method: Post, parts: [], policy: None)
+    let invalid = [
+        [route("noPolicy", []), unspecified],
+        [unspecified],
+        [a, a],
+        [route("", [])],
+        [a, Route(name: "private", method: Get, parts: [Integer("id")], policy: Some(Protected))],
+        [a, route("show", [])],
+        [a, route("other", [Integer("n")])],
+        [route("word", [Slug("key")]), a],
+        [route("repeat", [Slug("x"), Integer("x")])],
+        [route("blank", [Slug("")])],
+    ]
+    for rows in invalid {
+        assert.equal(compile(rows), None)
+    }
+}
+
+@test
+fn decisions() {
+    let rows = [
+        Route(name: "write", method: Post, parts: [], policy: Some(Protected)),
+        route("home", []),
+        route("show", [Integer("id")]),
+    ]
+    match compile(rows) {
+        None => assert.fail("valid registration rejected"),
+        Some(router) => {
+            assert.equal(inventory(router), rows)
+            let cases = [
+                ("GET", bytes[47], Dispatch("home", map {})),
+                ("POST", bytes[47], Denied),
+                ("PUT", bytes[47], MethodNotAllowed),
+                ("HEAD", bytes[47], MethodNotAllowed),
+                ("GET", bytes[47, 55], Dispatch("show", map { "id": Id(7) })),
+                ("GET", bytes[47, 37, 51, 55], Dispatch("show", map { "id": Id(7) })),
+                ("POST", bytes[47, 55], MethodNotAllowed),
+                ("POST", bytes[47, 120], NotFound),
+                ("GET", bytes[47, 48], NotFound),
+                ("GET", bytes[47, 48, 55], NotFound),
+                ("GET", bytes[47, 45, 49], NotFound),
+            ]
+            for (verb, raw, expected) in cases {
+                assert.equal(resolve(router, verb, raw), expected)
+            }
+            assert.equal(url(router, "home", map {}), Some("/"))
+            assert.equal(url(router, "show", map { "id": Id(7) }), Some("/7"))
+            assert.equal(url(router, "show", map { "id": Id(0) }), None)
+            assert.equal(url(router, "show", map { "id": Id(7), "extra": Id(1) }), None)
+            assert.equal(url(router, "show", map {}), None)
+            assert.equal(url(router, "missing", map {}), None)
+        },
+    }
+}
+
+@test
+fn invalid_paths() {
+    let rejected = [
+        bytes[], bytes[97], bytes[47, 47], bytes[47, 97, 47],
+        bytes[47, 46], bytes[47, 46, 46], bytes[47, 63], bytes[47, 0],
+        bytes[47, 37], bytes[47, 37, 51], bytes[47, 37, 103, 48],
+        bytes[47, 37, 50, 70], bytes[47, 37, 53, 99],
+        bytes[47, 37, 50, 53, 50, 70], bytes[47, 255],
+    ]
+    for path in rejected {
+        assert.equal(decode(path), None)
+    }
+}
+
+@test
+fn mixed_segments() {
+    // /p/A-z/12 with the letter A escaped on input.
+    match (segment(bytes[112]), segment(bytes[65, 45, 122]), segment(bytes[55])) {
+        (Some(prefix), Some(tag), Some(seven)) => {
+            let show = route("show", [Fixed(prefix), Slug("tag"), Integer("id")])
+            let numeric = route("numeric", [Integer("id")])
+            let literal = route("seven", [Fixed(seven)])
+            assert.equal(compile([literal, numeric]), None)
+            assert.equal(compile([numeric, literal]), None)
+            assert.equal(compile([literal, route("slug", [Slug("s")])]), None)
+            match compile([show, numeric, route("p", [Fixed(prefix)])]) {
+                None => assert.fail("disjoint routes rejected"),
+                Some(router) => {
+                    let values = map { "tag": Word(tag), "id": Id(12) }
+                    assert.equal(string(tag), "A-z")
+                    assert.equal(url(router, "show", values), Some("/p/A-z/12"))
+                    assert.equal(url(router, "show", map { "id": Word(tag), "tag": Id(12) }), None)
+                    assert.equal(url(router, "p", map { "": Id(1) }), None)
+                    let expected = Dispatch("show", values)
+                    assert.equal(resolve(router, "GET", bytes[47, 112, 47, 65, 45, 122, 47, 49, 50]), expected)
+                    assert.equal(resolve(router, "GET", bytes[47, 112, 47, 37, 52, 49, 45, 122, 47, 49, 50]), expected)
+                    assert.equal(resolve(router, "GET", bytes[47, 112, 47, 37]), BadRequest)
+                },
+            }
+        },
+        (None, _, _) => assert.fail("literal rejected"),
+        (_, None, _) => assert.fail("slug rejected"),
+        (_, _, None) => assert.fail("number rejected"),
+    }
+}
+
+@test
+fn path_budget() {
+    // The budget counts original wire bytes, including all three escape bytes.
+    let encoded = bytes[37, 52, 49]
+    assert.equal(scan(encoded, 2, "", 0, []), None)
+    assert.equal(scan(encoded, 3, "", 0, []), decode(bytes[47, 65]))
+    let block = "0123456789abcdef"
+    let chunk = "{block}{block}{block}{block}"
+    let almost = "{chunk}{chunk}{chunk}"
+    let full = "{almost}{block}{block}{block}0123456789abcde"
+    let parts = [Slug("word")]
+    let exact = Segment(value: full, number: -1)
+    let long = Segment(value: "{full}0", number: -1)
+    assert.equal(text.byte_length(full), 255)
+    assert.equal(build(parts, map { "word": Word(exact) }, ""), Some("/{full}"))
+    assert.equal(build(parts, map { "word": Word(long) }, ""), None)
+}
