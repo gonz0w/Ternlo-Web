@@ -1,0 +1,156 @@
+module web.http_test
+
+import web.http
+import web.routes
+import std.assert
+
+pure fn fixture(id: http.RequestId) -> http.Request {
+    http.Request(
+        id: id, target_bytes: 256, header_bytes: 8192, framing_valid: true,
+        declared_length: None, chunks: [], active: 1, remaining_ms: 2000,
+    )
+}
+
+fn expect(report: http.Report, code: Int) {
+    match report.response {
+        Some(reply) => assert.equal(http.status(reply), code),
+        None => assert.fail("expected response"),
+    }
+}
+
+pure fn repeat(chunk: Bytes, n: Int) -> List<Bytes> {
+    if n == 0 { [] } else { [chunk, ..repeat(chunk, n - 1)] }
+}
+
+@test
+fn limits() {
+    match http.request_id(42) {
+        None => assert.fail("valid reference rejected"),
+        Some(id) => {
+            let base = fixture(id)
+            let chunk = bytes[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+            let full = repeat(chunk, 64)
+            let exact = http.Request(..base, chunks: full, declared_length: Some(1024))
+            expect(http.serve(exact, r => http.NoContent), 204)
+            let cases = [
+                (http.Request(..base, target_bytes: 257), 414),
+                (http.Request(..base, header_bytes: 8193), 431),
+                (http.Request(..base, framing_valid: false), 400),
+                (http.Request(..base, header_bytes: -1), 400),
+                (http.Request(..base, declared_length: Some(-1)), 400),
+                (http.Request(..base, declared_length: Some(1025)), 413),
+                (http.Request(..base, declared_length: Some(1)), 400),
+                (http.Request(..base, chunks: [bytes[]]), 400),
+                (http.Request(..base, chunks: [bytes[1], ..full]), 413),
+                (http.Request(..exact, declared_length: Some(1023)), 400),
+                (http.Request(..base, active: 2), 503),
+                (http.Request(..base, remaining_ms: 0), 504),
+                (http.Request(..base, remaining_ms: 2001), 400),
+            ]
+            for (request, code) in cases {
+                expect(http.serve(request, r => http.NoContent), code)
+            }
+        },
+    }
+}
+
+fn expect_fields(reply: http.Response, extra: List<(String, String)>) {
+    let csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    assert.equal(http.fields(reply), [
+        ("Cache-Control", "private, no-store"),
+        ("Content-Security-Policy", csp),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Request-ID", "req-42"),
+        ..extra,
+    ])
+}
+
+@test
+fn redaction() {
+    match http.request_id(42) {
+        None => assert.fail("valid reference rejected"),
+        Some(id) => {
+            // The synthetic body includes a newline. Neither output may echo it.
+            let request = http.Request(..fixture(id), chunks: [bytes[100, 101, 109, 111, 10]])
+            let report = http.serve(request, r => http.Failed)
+            assert.equal(report.log_line, "request=req-42 status=500")
+            match report.response {
+                None => assert.fail("expected error response"),
+                Some(reply) => {
+                    assert.equal(http.status(reply), 500)
+                    assert.equal(http.body(reply), "Request could not be completed. Reference: req-42")
+                    expect_fields(reply, [("Content-Type", "text/plain; charset=utf-8")])
+                },
+            }
+        },
+    }
+    for invalid in [-1, 0, 9223372036854775808] {
+        match http.request_id(invalid) {
+            None => {},
+            Some(_) => assert.fail("invalid reference accepted"),
+        }
+    }
+}
+
+@test
+fn interruption() {
+    match http.request_id(42) {
+        None => assert.fail("valid reference rejected"),
+        Some(id) => {
+            let request = http.Request(..fixture(id), remaining_ms: 1)
+            for outcome in [http.Expired, http.OutcomeUnknown] {
+                let report = http.serve(request, r => if r.remaining_ms == 1 { outcome } else { http.Failed })
+                assert.equal(report.log_line, "request=req-42 status=504")
+                match report.response {
+                    None => assert.fail("missing timeout"),
+                    Some(reply) => {
+                        assert.equal(http.status(reply), 504)
+                        assert.equal(http.body(reply), "Request timed out. The result may be unknown. Check the outcome before taking further action. Reference: req-42")
+                    },
+                }
+            }
+            let lost = http.serve(request, r => http.Disconnected)
+            assert.equal(lost.log_line, "request=req-42 disconnected")
+            match lost.response {
+                Some(_) => assert.fail("response after disconnect"),
+                None => {},
+            }
+        },
+    }
+}
+
+@test
+fn redirects() {
+    let item = routes.Route(
+        method: routes.Get, name: "item", parts: [routes.Integer("id")], policy: Some(routes.Public),
+    )
+    let write = routes.Route(..item, method: routes.Post, name: "write")
+    match (routes.compile([item, write]), http.request_id(42)) {
+        (Some(router), Some(id)) => {
+            let values = map { "id": routes.Id(7) }
+            for name in ["write", "https://example.test", "//example.test", "item\n", "missing"] {
+                match http.destination(router, name, values) {
+                    None => {},
+                    Some(_) => assert.fail("invalid destination"),
+                }
+            }
+            match http.destination(router, "item", values) {
+                None => assert.fail("missing local redirect"),
+                Some(local) => {
+                    let report = http.serve(fixture(id), r => http.Saved(local))
+                    assert.equal(report.log_line, "request=req-42 status=303")
+                    match report.response {
+                        None => assert.fail("expected redirect"),
+                        Some(reply) => {
+                            assert.equal(http.status(reply), 303)
+                            expect_fields(reply, [("Location", "/7")])
+                            assert.equal(http.body(reply), "")
+                        },
+                    }
+                },
+            }
+        },
+        (None, _) => assert.fail("registration failed"),
+        (_, None) => assert.fail("valid reference rejected"),
+    }
+}

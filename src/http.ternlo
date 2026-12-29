@@ -1,0 +1,177 @@
+module web.http
+
+import web.routes
+import std.list
+
+// Supplied by the trusted host, never by a request header.
+pub opaque type RequestId {
+    serial: Int,
+}
+
+pub pure fn request_id(serial: Int) -> Option<RequestId> {
+    if serial > 0 && serial <= 9223372036854775807 {
+        Some(RequestId(serial: serial))
+    } else { None }
+}
+
+pub type Request {
+    id: RequestId,
+    target_bytes: Int,
+    header_bytes: Int,
+    framing_valid: Bool,
+    declared_length: Option<Int>,
+    chunks: List<Bytes>,
+    active: Int,
+    remaining_ms: Int,
+}
+
+pub opaque type Location {
+    path: String,
+}
+
+// A 303 must have a GET destination. Never accept a raw Location string.
+pub pure fn destination(
+    router: routes.Router, name: String, values: Map<String, routes.Value>
+) -> Option<Location> {
+    let readable = list.any(routes.inventory(router), r => r.name == name && r.method == routes.Get)
+    if readable {
+        match routes.url(router, name, values) {
+            Some(path) => Some(Location(path: path)),
+            None => None,
+        }
+    } else { None }
+}
+
+pub type Outcome {
+    NoContent,
+    Saved(Location),
+    Failed,
+    Expired,
+    OutcomeUnknown,
+    Disconnected,
+}
+
+pub type Header {
+    PrivateCache,
+    RestrictivePolicy,
+    NoSniff,
+    PlainText,
+    Reference(RequestId),
+    SeeOther(Location),
+}
+
+pub pure fn field(header: Header) -> (String, String) {
+    match header {
+        PrivateCache => ("Cache-Control", "private, no-store"),
+        RestrictivePolicy => (
+            "Content-Security-Policy",
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        ),
+        NoSniff => ("X-Content-Type-Options", "nosniff"),
+        PlainText => ("Content-Type", "text/plain; charset=utf-8"),
+        Reference(id) => ("X-Request-ID", "req-{id.serial}"),
+        SeeOther(local) => ("Location", local.path),
+    }
+}
+
+pub opaque type Response {
+    code: Int,
+    headers: List<Header>,
+    body: String,
+}
+
+pub pure fn status(response: Response) -> Int { response.code }
+
+pub pure fn fields(response: Response) -> List<(String, String)> {
+    list.map(response.headers, field)
+}
+
+pub pure fn body(response: Response) -> String { response.body }
+
+pub type Report {
+    response: Option<Response>,
+    log_line: String,
+}
+
+pure fn reply(id: RequestId, code: Int, extra: List<Header>, message: String) -> Report {
+    let headers = [PrivateCache, RestrictivePolicy, NoSniff, Reference(id), ..extra]
+    let response = Response(code: code, headers: headers, body: message)
+    Report(response: Some(response), log_line: "request=req-{id.serial} status={code}")
+}
+
+pure fn reject(id: RequestId, code: Int) -> Report {
+    let message = if code == 504 {
+        "Request timed out. The result may be unknown. Check the outcome before taking further action."
+    } else {
+        "Request could not be completed."
+    }
+    reply(id, code, [PlainText], "{message} Reference: req-{id.serial}")
+}
+
+// Stop at the first excess byte. A host must enforce the same cap while reading.
+pure fn count_chunk(chunk: Bytes, left: Int) -> Int {
+    match chunk {
+        <<_: u8, ..tail>> => if left == 0 { -1 } else { count_chunk(tail, left - 1) },
+        _ => left,
+    }
+}
+
+type Admission {
+    Admit,
+    Refuse(Int),
+}
+
+pure fn check_chunks(chunks: List<Bytes>, left: Int, declared: Option<Int>) -> Admission {
+    match chunks {
+        [] => if declared == None || declared == Some(1024 - left) { Admit } else { Refuse(400) },
+        [chunk, ..tail] => {
+            let next = count_chunk(chunk, left)
+            if next < 0 {
+                Refuse(413)
+            } else if next == left {
+                // Empty body is an empty list. Do not allow unlimited empty chunks.
+                Refuse(400)
+            } else {
+                check_chunks(tail, next, declared)
+            }
+        },
+    }
+}
+
+pure fn admission(request: Request) -> Admission {
+    if request.active != 1 {
+        Refuse(503)
+    } else if request.remaining_ms <= 0 {
+        Refuse(504)
+    } else if request.remaining_ms > 2000 || !request.framing_valid {
+        Refuse(400)
+    } else if request.target_bytes < 1 || request.header_bytes < 1 {
+        Refuse(400)
+    } else if request.target_bytes > 256 {
+        Refuse(414)
+    } else if request.header_bytes > 8192 {
+        Refuse(431)
+    } else {
+        match request.declared_length {
+            Some(n) if n < 0 => Refuse(400),
+            Some(n) if n > 1024 => Refuse(413),
+            Some(n) => check_chunks(request.chunks, 1024, Some(n)),
+            None => check_chunks(request.chunks, 1024, None),
+        }
+    }
+}
+
+pub pure fn serve(request: Request, handle: pure fn(Request) -> Outcome) -> Report {
+    let id = request.id
+    match admission(request) {
+        Refuse(code) => reject(id, code),
+        Admit => match handle(request) {
+            NoContent => reply(id, 204, [], ""),
+            Saved(local) => reply(id, 303, [SeeOther(local)], ""),
+            Failed => reject(id, 500),
+            Expired => reject(id, 504),
+            OutcomeUnknown => reject(id, 504),
+            Disconnected => Report(response: None, log_line: "request=req-{id.serial} disconnected"),
+        }
+    }
+}

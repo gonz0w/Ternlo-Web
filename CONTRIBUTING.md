@@ -98,6 +98,32 @@ A [second module](src/routes_test.ternlo) exercises the public interface.
 No listener or Hex host archives are needed for these pure tests. See the
 [route contract](docs/ROUTES.md) for the current HTTP integration limits.
 
+## Request and response checks
+
+Run the [routing checks](#routing-checks) over all of `src`. They include
+the [HTTP fixture](src/http_test.ternlo) for request limits, local redirects,
+default headers, interruption outcomes and redaction. See the
+[host requirements](docs/REQUESTS.md) for the scope of each check.
+
+After the [offline host build](#prepare-the-host-offline), run the starter
+and the pinned host's separate transport tests from the Web root.
+
+```sh
+python3 -B tools/check_hello.py -v && (
+  set -e
+  cd "$TERNLO_ROOT/compiler"
+  MIX_ENV=test mix compile --warnings-as-errors
+  elixir -pa _build/test/lib/ternlo/ebin -pa _build/m16/h2/ebin ops/hosts/loopback_test.exs
+)
+```
+
+The starter test expects the host to close malformed and duplicate header
+requests, then serve a valid GET. The six host tests check limits before
+dispatch, the shared deadline, disconnect cleanup and reuse of the single
+slot. Occupied-port and killed-worker diagnostics are expected. Confirm
+the test result and exit code. These commands use ephemeral loopback ports
+and the same disposable host build directory.
+
 ## Documentation and delivery checks
 
 From the repository root with Git, Python 3.10+ and shasum available, run
