@@ -14,6 +14,9 @@ or deployed service. The [typed router](docs/ROUTES.md) and
 [request and response checks](docs/REQUESTS.md) run independently of the starter.
 [Run the feedback integration](CONTRIBUTING.md#feedback-integration) to exercise
 both modules over HTTP with a synthetic, in-memory board.
+[Run the checked catalog](CONTRIBUTING.md#checked-template-example) for a
+complete HTML document and a list fragment generated from the same
+[typed templates](docs/TEMPLATES.md).
 
 ## Start here
 

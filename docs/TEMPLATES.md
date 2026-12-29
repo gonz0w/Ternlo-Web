@@ -1,9 +1,35 @@
 # Checked HTML templates
 
-For [Web #7](https://github.com/gonz0w/Ternlo-Web/issues/7), use a Web-owned
-build step that translates a small template language into ordinary typed
-Ternlo view functions. This is a proposed design. All syntax, types,
-diagnostics and outputs below are fixtures.
+[Run the catalog](../CONTRIBUTING.md#checked-template-example) to try the
+[Web #7 design](https://github.com/gonz0w/Ternlo-Web/issues/7) with the
+[page](../examples/views/page.view) and [row](../examples/views/itemRow.view).
+The [handler](../examples/views/app.ternlo) serves synthetic data.
+
+## How the catalog builds
+
+The [generator](../tools/views.py) knows the fixed Page and Item fields below.
+Text maps to Ternlo String. Block aliases are local. Shadowing and nested
+iteration fail the build. The only partial, itemRow, contains exactly one
+li and can only be called inside a ul. Each source has an 8192 UTF-8 byte
+limit and up to 32 nesting levels. Together they may generate 512 lines.
+Diagnostics identify the template and one-based line and Unicode column.
+
+The [build script](../tools/render.py) stages the generated functions and
+[HTML helpers](../templates/html.ternlo.inc) in web.http and the
+[link builder](../templates/links.ternlo.inc) in web.routes. This keeps the
+host's three-module contract and leaves the shared source files unchanged.
+Review these modules and the generator together. Only their checked callers
+get the protection of the opaque CheckedHtml and LocalUrl constructors.
+
+Use `routes.item_url` with a positive item ID, optional query text and
+optional positive page number. It resolves itemShow and encodes UTF-8 query
+values in q, page order before HTML attribute escaping. Targets are limited
+to 256 bytes. The page accepts up to 20 items. `http.render_page` produces
+the [golden section](../examples/views/page.html), `http.document` adds
+the fixed language, title, viewport and main landmark, and `http.render_row`
+uses the same generated row function for a list region. NUL in rendered data
+or output over 4096 UTF-8 bytes including any layout yields None. The
+handler returns an error without partial HTML.
 
 ## Why generate views?
 

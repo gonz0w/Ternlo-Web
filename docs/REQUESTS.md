@@ -54,8 +54,8 @@ The opaque response exposes status, body and serialized fields. Every
 response includes the [restrictive CSP](../SECURITY.md), private no-store
 caching, nosniff and a request reference. The log line contains only the
 reference and status or disconnect marker. Emit that line without dumping
-the request, application error or response. Plain text is the current error
-format pending checked HTML rendering.
+the request, application error or response. Errors remain plain text in both the feedback
+and [checked catalog](TEMPLATES.md) examples.
 
 ## Loopback integration
 

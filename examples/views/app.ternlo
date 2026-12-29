@@ -1,0 +1,132 @@
+module web.app
+
+// Checked host ABI from Ternlo 3f90ec4. See examples/LICENSE-Ternlo.
+import web.http
+import web.routes
+import std.map
+
+pub type Method {
+    Get,
+    Post,
+}
+
+@derive(Equal)
+pub type InputField {
+    Accept(String),
+    ContentType(String),
+    Origin(String),
+    Cookie(String),
+}
+
+pub type BrowserRequest {
+    method: Method,
+    path: Bytes,
+    query: Option<Bytes>,
+    selected: List<InputField>,
+    body: Bytes,
+    declared: Option<Int>,
+    target_bytes: Int,
+    header_bytes: Int,
+    active: Int,
+    serial: Int,
+    remaining_ms: Int,
+}
+
+pub type OutputField {
+    PrivateNoStore,
+    RestrictiveCsp,
+    NoSniff,
+    Location(String),
+    AllowGet,
+    AllowPost,
+    AllowBoth,
+}
+
+pub type Entity {
+    Empty,
+    Plain(String),
+    Html(String),
+}
+
+pub type BrowserReply {
+    NoReply,
+    Send(Int, List<OutputField>, Entity),
+}
+
+pub type Decision {
+    Respond(BrowserReply),
+    SubmitFeedback(String),
+}
+
+pure fn error_reply(req: BrowserRequest, code: Int) -> Decision {
+    let defaults = [PrivateNoStore, RestrictiveCsp, NoSniff]
+    let allow = match req.method {
+        Get => AllowPost,
+        Post => AllowGet,
+    }
+    let fields = if code == 405 { [allow, ..defaults] } else { defaults }
+    Respond(Send(code, fields, Plain("Request could not be completed. Reference: req-{req.serial}")))
+}
+
+// A database-free catalog with one public item. Ignore untrusted query data.
+pure fn present(req: BrowserRequest, result: Option<http.CheckedHtml>) -> Decision {
+    match result {
+        None => error_reply(req, 500),
+        Some(output) => Respond(Send(200, [PrivateNoStore, RestrictiveCsp, NoSniff], Html(http.html_string(output)))),
+    }
+}
+
+pure fn dispatch(req: BrowserRequest, table: routes.Router) -> Decision {
+    let verb = match req.method {
+        Get => "GET",
+        Post => "POST",
+    }
+    match routes.resolve(table, verb, req.path) {
+        routes.BadRequest => error_reply(req, 400),
+        routes.NotFound => error_reply(req, 404),
+        routes.MethodNotAllowed => error_reply(req, 405),
+        routes.Denied => error_reply(req, 403),
+        routes.Dispatch(name, values) => match routes.item_url(7, Some("a b"), Some(2)) {
+            None => error_reply(req, 500),
+            Some(link) => {
+                let item = http.Item(label: "A < B & C > D", hint: "\"Sam's\" & more", link: link)
+                if name == "home" {
+                    present(req, http.document(http.Page(heading: "Tea & coffee", note: Some("Café <open>"), items: [item])))
+                } else if name == "region" {
+                    present(req, http.render_row(item))
+                } else if name == "empty" {
+                    present(req, http.document(http.Page(heading: "Empty", note: None, items: [])))
+                } else if name == "itemShow" {
+                    match map.get(values, "id") {
+                        Some(routes.Id(id)) => if id == 7 {
+                            present(req, http.document(http.Page(heading: item.label, note: Some(item.hint), items: [])))
+                        } else { error_reply(req, 404) },
+                        Some(routes.Word(_)) => error_reply(req, 404),
+                        None => error_reply(req, 404),
+                    }
+                } else { error_reply(req, 404) }
+            },
+        },
+    }
+}
+
+pub pure fn handle(req: BrowserRequest, deadline: Deadline) -> Result<Decision, ServiceError> {
+    match http.request_id(req.serial) {
+        None => Err(ServiceError.InvalidRequest),
+        Some(id) => {
+            let snapshot = http.Request(
+                id: id, target_bytes: req.target_bytes, header_bytes: req.header_bytes,
+                framing_valid: true, declared_length: req.declared,
+                chunks: if req.body == bytes[] { [] } else { [req.body] },
+                active: req.active, remaining_ms: req.remaining_ms,
+            )
+            match http.admission(snapshot) {
+                http.Refuse(code) => Ok(error_reply(req, code)),
+                http.Admit => match routes.catalog() {
+                    None => Err(ServiceError.InvalidRequest),
+                    Some(table) => Ok(dispatch(req, table)),
+                },
+            }
+        },
+    }
+}
