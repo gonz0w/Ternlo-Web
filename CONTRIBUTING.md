@@ -166,6 +166,65 @@ Copy the reviewed lock and receipt to `examples/feedback/` and rerun.
 Keep staged files within the checkout allowance pending authorized cleanup.
 Revert the integration commit to restore the separate checks.
 
+## Checked template example
+
+Use Python 3.10+ and a separate clean [Ternlo checkout](https://github.com/gonz0w/Ternlo/tree/3f90ec449f12789f7eb4c3fd3234b5ff191a2349)
+(BSD 3-Clause) for the checked host and Unicode scalar traversal. Reuse the
+[offline prerequisites](#prepare-the-host-offline) and archive checks above.
+Keep the starter and feedback pins unchanged. Run from the Web root.
+
+```sh
+export TERNLO_VIEWS_ROOT=/absolute/path/to/fresh/Ternlo
+(
+  set -e
+  cd "$TERNLO_VIEWS_ROOT/compiler"
+  test "$(git rev-parse HEAD)" = 3f90ec449f12789f7eb4c3fd3234b5ff191a2349
+  test -z "$(git status --porcelain)"
+  MIX_ENV=dev mix compile --warnings-as-errors
+  MIX_ENV=test mix compile --warnings-as-errors
+  sh ops/hosts/h2.sh
+)
+python3 -B tools/test_views.py -v
+mix format --check-formatted tools/catalog.exs tools/catalog_test.exs
+python3 -B tools/render.py check
+"$TERNLO_VIEWS_ROOT/compiler/bin/ternlo" format --check .work/views/src
+python3 -B tools/render.py serve
+```
+
+Open the printed IPv4 loopback URL with JavaScript disabled. Tab to the
+item and press Enter. Check the item heading, the empty list at `/empty`
+and the standalone list item at `/region` in the response source. Check
+focus and reflow at narrow widths and with zoom and reduced motion.
+There are no CSS or script assets. The pinned browser host uses its
+synthetic board profile. The catalog only reads public routes and rejects
+POST. Type `stop` or send EOF to stop the listener.
+
+The [template build](docs/TEMPLATES.md) uses the Python standard library.
+Both check and serve verify the package before loading. Changed inputs or
+stale generated files require a fresh Web worktree for review. To prepare
+a deliberate update, use the same clean compiler pin and run
+
+```sh
+T="$TERNLO_VIEWS_ROOT/compiler/bin/ternlo"
+python3 -B tools/render.py stage
+"$T" pkg resolve .work/views
+"$T" pkg review .work/views
+```
+
+Inspect the generated sources, lock and digest. Expect no package
+dependencies or grants. Only after review, approve the reviewed digest
+and copy both receipts into the example.
+
+```sh
+"$T" pkg approve .work/views REVIEWED_SHA256
+cp .work/views/ternlo.lock .work/views/ternlo.approved examples/views/
+python3 -B tools/render.py check
+```
+
+Review changes to the pin and host inputs together. Retire this separate
+pin when the examples share a verified host. To roll back, stop the listener
+and revert the catalog change. No database or deployment is involved.
+
 ## Documentation and delivery checks
 
 From the repository root with Git, Python 3.10+ and shasum available, run
