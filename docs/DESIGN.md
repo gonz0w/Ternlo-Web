@@ -21,7 +21,8 @@ repositories and models for every page adds ceremony to the small case.
 | --- | --- |
 | Ternlo runtime | Trusted transport, TLS, scoped effects, time, entropy, database primitives and typed failures. Request missing pieces through review. |
 | Web core | Route policies, request limits, safe response headers, HTML rendering, forms, CSRF integration, error mapping and test helpers. |
-| Optional workspace packages | PostgreSQL tooling, sessions, OIDC, role checks, quotas, audit, jobs, mail, CSS and enhancement adapters. Each has explicit dependencies, capabilities, tests and a version. |
+| [Ternlo Packages](https://github.com/gonz0w/Ternlo-Packages) | Independent validation, PostgreSQL, sessions, identity, permissions, quotas, audit, jobs and mail. |
+| Optional Web adapters | Cookie and callback handling, route checks, HTTP quota responses, database integration examples, CSS and HTML enhancements. |
 | Consumer | Domain permissions, retention, editorial rules, moderation and visual identity. |
 
 Use the normal public package path. Review lock identities and scoped handles.
