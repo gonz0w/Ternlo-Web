@@ -2,9 +2,9 @@
 
 Repository: https://github.com/gonz0w/agent-temper
 
-Revision: `238c13edcbcc69809dd7de228c1ecc6a050dcf0c`
+Revision: `e81d6eac1a8e7f0cb9be59300cf3a4756087197e`
 
-Source: [gonz0w/agent-temper](https://github.com/gonz0w/agent-temper/tree/238c13edcbcc69809dd7de228c1ecc6a050dcf0c).
+Source: [gonz0w/agent-temper](https://github.com/gonz0w/agent-temper/tree/e81d6eac1a8e7f0cb9be59300cf3a4756087197e).
 
 The ten unchanged files in [SHA256SUMS](SHA256SUMS) retain the upstream
 [BSD-3-Clause license](LICENSE). This record and the manifest complete the

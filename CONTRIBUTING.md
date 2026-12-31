@@ -163,7 +163,9 @@ and all three modules under `.work/feedback/src/`. Follow the starter lock
 review steps with this directory and the Phase 3C compiler. Expect only
 `web.app`, `web.http` and `web.routes`, no dependencies or capabilities.
 Copy the reviewed lock and receipt to `examples/feedback/` and rerun.
-Keep staged files within the checkout allowance pending authorized cleanup.
+Feedback and views check free space and the 256 MiB checkout allowance before staging.
+Run one writer at a time. If a check refuses to stage, review the retained
+inputs before you request cleanup. Existing files stay in place.
 Revert the integration commit to restore the separate checks.
 
 ## Checked template example
