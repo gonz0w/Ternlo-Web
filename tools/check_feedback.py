@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from staging import check_space
+
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "6836481d6e7915e022bfc955428b0cb6679d2834"
 CASES = ("wire", "save", "partial", "early", "cancel", "expiry", "disconnect", "late")
@@ -13,15 +15,16 @@ def stage():
     package = ROOT / "examples/feedback"
     work = ROOT / ".work"
     target = work / "feedback"
-    for directory in (work, target, target / "src"):
-        if directory.is_symlink():
-            sys.exit("Refusing linked staging directory")
-        directory.mkdir(exist_ok=True)
     files = {name: package / name for name in
              ("ternlo.json", "ternlo.lock", "ternlo.approved")}
     files["src/app.ternlo"] = package / "app.ternlo"
     for name in ("http.ternlo", "routes.ternlo"):
         files["src/" + name] = ROOT / "src" / name
+    check_space(target, {name: src.stat().st_size for name, src in files.items()})
+    for directory in (work, target, target / "src"):
+        if directory.is_symlink():
+            sys.exit("Refusing linked staging directory")
+        directory.mkdir(exist_ok=True)
     for path in target.rglob("*"):
         if path.is_symlink() or (path != target / "src" and
                                  (path.relative_to(target).as_posix() not in files

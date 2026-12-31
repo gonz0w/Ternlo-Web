@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+from staging import check_space
+
 from views import EXAMPLE, ROOT, ViewError, generate
 
 PIN = "3f90ec449f12789f7eb4c3fd3234b5ff191a2349"
@@ -43,6 +45,7 @@ def stage(files, review):
     if not review:
         for name in receipts:
             files[name] = (EXAMPLE / name).read_bytes()
+    check_space(TARGET, {name: len(data) for name, data in files.items()})
     for path in (TARGET.parent, TARGET, TARGET / "src"):
         if path.is_symlink():
             raise ViewError("linked build directory")

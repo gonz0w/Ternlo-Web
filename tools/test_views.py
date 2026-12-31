@@ -1,7 +1,56 @@
 """Build-time template checks. No host or compiler required."""
+import shutil
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import check_feedback
+import render
 
 from views import EXAMPLE, ViewError, generate, literal
+
+
+class StagingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.work = self.root / ".work"
+        self.work.mkdir()
+        for source in ("examples/feedback", "src"):
+            shutil.copytree(check_feedback.ROOT / source, self.root / source)
+        changes = [patch.object(check_feedback, "ROOT", self.root),
+                      patch.object(render, "TARGET", self.work / "views")]
+        for change in changes:
+            change.start()
+            self.addCleanup(change.stop)
+
+    def views(self):
+        render.stage({"src/app.ternlo": b"example"}, False)
+
+    def test_refuse_before_writing(self):
+        for refusal in (patch("subprocess.check_output", return_value=b"262144 .work"),
+                        patch("shutil.disk_usage", return_value=SimpleNamespace(free=0))):
+            with refusal:
+                for stage in (check_feedback.stage, self.views):
+                    with self.subTest(stage=stage), self.assertRaisesRegex(SystemExit, "space"):
+                        stage()
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_reuse_and_preserve_changes(self):
+        for stage, name, error in ((check_feedback.stage, "feedback", SystemExit),
+                                   (self.views, "views", ViewError)):
+            stage()
+            path = self.work / name / "src/app.ternlo"
+            before = path.stat()
+            stage()
+            self.assertEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+            path.write_bytes(b"held")
+            with self.assertRaises(error):
+                stage()
+            self.assertEqual(path.read_bytes(), b"held")
 
 
 class TemplateTests(unittest.TestCase):
