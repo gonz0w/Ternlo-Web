@@ -193,6 +193,11 @@ python3 -B tools/render.py check
 python3 -B tools/render.py serve
 ```
 
+The `check` command also compiles a [synthetic template](tools/test_compiled_views.py)
+in a temporary directory. It compares the rendered HTML with a handwritten
+expectation for braces, backslashes and quotes in text and titles. The fixture
+stays outside the approved catalog package.
+
 Open the printed IPv4 loopback URL with JavaScript disabled. Tab to the
 item and press Enter. Check the item heading, the empty list at `/empty`
 and the standalone list item at `/region` in the response source. Check

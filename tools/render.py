@@ -104,6 +104,9 @@ def main():
                "-pa", compiler / "_build/m16/h2/ebin", ROOT / "tools/catalog.exs",
                compiler, TARGET, args.action]
     if args.action == "check":
+        from test_compiled_views import check_literals
+
+        check_literals(compiler, TARGET / "src/routes.ternlo")
         subprocess.run([compiler / "bin/ternlo", "test", TARGET / "src"], check=True, timeout=60)
         subprocess.run(command, check=True, timeout=25)
     else:
