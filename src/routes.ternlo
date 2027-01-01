@@ -180,28 +180,31 @@ pure fn accepts(part: Part, s: Segment) -> Bool {
     }
 }
 
-pure fn intersects(a: Part, b: Part) -> Bool {
-    match a {
-        Fixed(s) => accepts(b, s),
-        Slug(_) => true,
-        Integer(_) => match b {
-            Fixed(t) => t.number > 0,
-            Integer(_) => true,
-            Slug(_) => true,
-        },
+// Two captures can share "1". A literal forces its full canonical spelling.
+pure fn shared_bytes(a: Part, b: Part) -> Option<Int> {
+    match (a, b) {
+        (Fixed(s), _) => if accepts(b, s) { Some(text.byte_length(s.value)) } else { None },
+        (_, Fixed(s)) => if accepts(a, s) { Some(text.byte_length(s.value)) } else { None },
+        (Slug(_), Slug(_)) => Some(1),
+        (Slug(_), Integer(_)) => Some(1),
+        (Integer(_), Slug(_)) => Some(1),
+        (Integer(_), Integer(_)) => Some(1),
     }
 }
 
-pure fn overlaps(a: List<Part>, b: List<Part>) -> Bool {
+pure fn overlaps(a: List<Part>, b: List<Part>, left: Int) -> Bool {
     match (a, b) {
-        ([], []) => true,
-        ([x, ..xs], [y, ..ys]) => intersects(x, y) && overlaps(xs, ys),
+        ([], []) => left >= 0,
+        ([x, ..xs], [y, ..ys]) => match shared_bytes(x, y) {
+            Some(n) => left >= n + 1 && overlaps(xs, ys, left - 1 - n),
+            None => false,
+        },
         _ => false,
     }
 }
 
 pure fn conflict(a: Route, b: Route) -> Bool {
-    a.name == b.name || (a.method == b.method && overlaps(a.parts, b.parts))
+    a.name == b.name || (a.method == b.method && overlaps(a.parts, b.parts, 256))
 }
 
 pure fn unique(routes: List<Route>) -> Bool {
@@ -339,6 +342,50 @@ fn registrations() {
     ]
     for rows in invalid {
         assert.equal(compile(rows), None)
+    }
+}
+
+@test
+fn overlap_budget() {
+    let block = "abcdefghijklmnop"
+    let chunk = "{block}{block}{block}{block}"
+    let full = "{chunk}{chunk}"
+    let prefix = "{chunk}{block}{block}{block}abcdefghijkl"
+    let first = Segment(value: full, number: -1)
+    let short = Segment(value: "x", number: -1)
+    let left = route("left", [Fixed(first), Slug("tail")])
+    // Two slashes and a 128-byte first literal leave 126 bytes.
+    let cases = [("{prefix}mn", 256), ("{prefix}mno", 257), (full, 258)]
+    for (literal, size) in cases {
+        let last = Segment(value: literal, number: -1)
+        let right = route("right", [Slug("head"), Fixed(last)])
+        assert.equal(text.byte_length("/{full}/{literal}"), size)
+        for rows in [[left, right], [right, left]] {
+            if size == 256 {
+                assert.equal(compile(rows), None)
+            } else {
+                match compile(rows) {
+                    None => assert.fail("over-budget intersection rejected"),
+                    Some(router) => {
+                        let a = find(router.routes, "GET", [first, short], NotFound, name => false)
+                        let b = find(router.routes, "GET", [short, last], NotFound, name => false)
+                        assert.equal(a, Dispatch("left", map { "tail": Word(short) }))
+                        assert.equal(b, Dispatch("right", map { "head": Word(short) }))
+                    },
+                }
+            }
+        }
+    }
+    // The shortest shared integer and slug is one digit plus its slash.
+    let numeric = route("numeric", [Fixed(first), Integer("id"), Slug("tail")])
+    let exact = Segment(value: prefix, number: -1)
+    let over = Segment(value: "{prefix}m", number: -1)
+    let shared = route("shared", [Slug("head"), Slug("key"), Fixed(exact)])
+    let separate = route("separate", [Slug("head"), Slug("key"), Fixed(over)])
+    assert.equal(compile([numeric, shared]), None)
+    assert.equal(compile([shared, numeric]), None)
+    for rows in [[numeric, separate], [separate, numeric]] {
+        assert.equal(compile(rows), Some(Router(routes: rows)))
     }
 }
 
