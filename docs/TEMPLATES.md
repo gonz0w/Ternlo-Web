@@ -7,7 +7,9 @@ The [handler](../examples/views/app.ternlo) serves synthetic data.
 
 ## How the catalog builds
 
-The [generator](../tools/views.py) knows the fixed Page and Item fields below.
+At build time, the [generator](../tools/views.py) checks markup against the
+template grammar and field references against the Page and Item models below.
+Each `href` requires a `LocalUrl` field. Route names stay outside the template.
 Text maps to Ternlo String. Block aliases are local. Shadowing and nested
 iteration fail the build. The only partial, itemRow, contains exactly one
 li and can only be called inside a ul. Each source has an 8192 UTF-8 byte
@@ -20,6 +22,11 @@ The [build script](../tools/render.py) stages the generated functions and
 host's three-module contract and leaves the shared source files unchanged.
 Review these modules and the generator together. Only their checked callers
 get the protection of the opaque CheckedHtml and LocalUrl constructors.
+
+At startup, [`Catalog.start`](../tools/catalog.exs) checks the route table
+and calls `routes.item_url` for item 7. If `itemShow` is missing or the
+builder cannot produce the link, startup fails and the loopback listener
+never binds.
 
 Use `routes.item_url` with a positive item ID, optional query text and
 optional positive page number. It resolves itemShow and encodes UTF-8 query
@@ -91,11 +98,10 @@ in data as markup.
 Only the named-route builder may supply a `LocalUrl`. For this fixture,
 `itemShow` takes a positive integer and emits `/items/` followed by decimal
 digits. Optional query pairs use fixed names in declared order with UTF-8
-percent-encoded values. HTML attribute encoding runs last. Reject an unknown
-route during generation and invalid parameter values before producing any
-output. Route names are fixed in the view model binding, outside the
-template. There is no conversion from a free-form URL string. A link conveys
-no permission to the destination.
+percent-encoded values. Invalid parameters make `routes.item_url` return
+`None` before rendering. HTML attribute encoding runs last. There is no
+conversion from a free-form URL string. A link conveys no permission to
+the destination.
 
 ## Walk the fixtures
 
