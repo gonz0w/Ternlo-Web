@@ -30,3 +30,103 @@ fn external_caller() {
         },
     }
 }
+
+fn expect_word(
+    router: routes.Router, path: Bytes, expected: String, key: String, word: String, url: String
+) {
+    match routes.resolve(router, "GET", path) {
+        routes.Dispatch(name, values) => {
+            assert.equal(name, expected)
+            match map.get(values, key) {
+                Some(routes.Word(s)) => assert.equal(routes.string(s), word),
+                Some(routes.Id(_)) => assert.fail("expected a word"),
+                None => assert.fail("missing capture"),
+            }
+            assert.equal(routes.url(router, name, values), Some(url))
+        },
+        routes.NotFound => assert.fail("missing route"),
+        routes.MethodNotAllowed => assert.fail("wrong method"),
+        routes.BadRequest => assert.fail("valid path rejected"),
+        routes.Denied => assert.fail("public route denied"),
+    }
+}
+
+fn check_pair(first: Bytes, last: Bytes, exact: Bytes, over: Bytes, other: Bytes) {
+    match (routes.segment(first), routes.segment(last)) {
+        (Some(a), Some(b)) => {
+            let left = routes.Route(
+                name: "left", method: routes.Get, parts: [routes.Fixed(a), routes.Slug("tail")],
+                policy: Some(routes.Public),
+            )
+            let right = routes.Route(
+                name: "right", method: routes.Get, parts: [routes.Slug("head"), routes.Fixed(b)],
+                policy: Some(routes.Public),
+            )
+            let block = "bbbbbbbbbbbbbbbb"
+            let chunk = "{block}{block}{block}{block}"
+            let tail = "{chunk}{block}{block}{block}bbbbbbbbbbb7"
+            let prefix = routes.string(a)
+            let suffix = routes.string(b)
+            for rows in [[left, right], [right, left]] {
+                match routes.compile(rows) {
+                    None => assert.fail("disjoint routes rejected"),
+                    Some(router) => {
+                        expect_word(router, exact, "left", "tail", tail, "/{prefix}/{tail}")
+                        expect_word(router, other, "right", "head", "x", "/x/{suffix}")
+                        match routes.resolve(router, "GET", over) {
+                            routes.BadRequest => (),
+                            routes.Dispatch(_, _) => assert.fail("257 bytes accepted"),
+                            routes.NotFound => assert.fail("oversize treated as missing"),
+                            routes.MethodNotAllowed => assert.fail("oversize reached method check"),
+                            routes.Denied => assert.fail("oversize reached access check"),
+                        }
+                    },
+                }
+            }
+        },
+        (None, _) => assert.fail("bad first literal"),
+        (_, None) => assert.fail("bad last literal"),
+    }
+}
+
+@test
+fn public_path_budget() {
+    // Overlapping slices keep both routes' wire inputs in one fixture.
+    // Drop /x to get / + 128 a + / + 123 b + %37 (256 bytes), then one extra x.
+    let wire = bytes[
+        47, 120, 47,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97,
+        47,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98,
+        37, 51, 55, 120,
+    ]
+    // The other route accepts /x/ followed by 127 or 128 a's. The shortest
+    // common paths would need 257 or 258 bytes including both slashes.
+    match (wire, wire, wire, wire) {
+        (<<_: bytes(2), exact: bytes(256), 120: u8>>, <<_: bytes(2), ..over>>,
+            <<short: bytes(130), .._>>, <<long: bytes(131), .._>>) => {
+            match (short, long) {
+                (<<_: bytes(3), ..a127>>, <<_: bytes(3), ..a128>>) => {
+                    check_pair(a128, a127, exact, over, short)
+                    check_pair(a128, a128, exact, over, long)
+                },
+                _ => assert.fail("missing fixed segments"),
+            }
+        },
+        _ => assert.fail("wrong wire lengths"),
+    }
+}
